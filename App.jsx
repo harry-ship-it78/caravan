@@ -41,6 +41,17 @@ function GameContent() {
   const [game, setGame] = useState(initialGame);
   const { isMobileMode, toggleMobileMode } = useMobile();
 
+  // Top menu can be collapsed; remembered between visits where storage is available
+  const [menuOpen, setMenuOpen] = useState(() => {
+    try { return localStorage.getItem('caravan.menuOpen') !== '0'; } catch { return true; }
+  });
+  const toggleMenu = useCallback(() => {
+    setMenuOpen((open) => {
+      try { localStorage.setItem('caravan.menuOpen', open ? '0' : '1'); } catch { /* ignore */ }
+      return !open;
+    });
+  }, []);
+
   // Stable ref for effects/timers
   const gameRef = useRef(game);
   useEffect(() => {
@@ -438,6 +449,7 @@ function GameContent() {
   return (
     <div className={`app ${isMobileMode ? 'mobile' : ''}`}>
       <CardDefs />
+      {menuOpen && (
       <header className="topbar">
         <h1>Caravan Card Game</h1>
         <div className="controls">
@@ -468,6 +480,19 @@ function GameContent() {
           </details>
         </div>
       </header>
+      )}
+      <button
+        type="button"
+        className={`menu-toggle ${menuOpen ? 'open' : 'closed'}`}
+        onClick={toggleMenu}
+        aria-expanded={menuOpen}
+        aria-label={menuOpen ? 'Hide menu' : 'Show menu'}
+        title={menuOpen ? 'Hide menu' : 'Show menu'}
+      >
+        <svg viewBox="0 0 12 8" width="12" height="8" aria-hidden="true">
+          <path d={menuOpen ? 'M1 7 L6 1 L11 7 Z' : 'M1 1 L6 7 L11 1 Z'} />
+        </svg>
+      </button>
 
       <main className="board">
         <section className="side ai-side">

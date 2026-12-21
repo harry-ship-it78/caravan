@@ -556,3 +556,26 @@ body {
 }
 
 details[open] { color: var(--amber); }
+
+/* Collapsible top menu: small triangle tab under the menu bar */
+.menu-toggle {
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 18px;
+  margin: 0 0 -18px;
+  padding: 0;
+  position: relative;
+  z-index: 5;
+  border: 1px solid var(--amber-line);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  background: var(--ink-panel);
+  color: var(--amber);
+  cursor: pointer;
+}
+.menu-toggle svg { fill: currentColor; }
+.menu-toggle:hover { background: var(--amber); color: #1a0f04; }
+.menu-toggle:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+.topbar { border-bottom-color: var(--amber-line); }
