@@ -41,6 +41,24 @@ function GameContent() {
   const [game, setGame] = useState(initialGame);
   const { isMobileMode, toggleMobileMode } = useMobile();
 
+  // Mobile Layout: zoom the whole table out so all three caravans and their
+  // scores fit the phone's width (layout is ~480px wide at full size).
+  const [mobileZoom, setMobileZoom] = useState(1);
+  useEffect(() => {
+    if (!isMobileMode) { setMobileZoom(1); return; }
+    const fit = () => {
+      const w = Math.min(document.documentElement.clientWidth || window.innerWidth, window.screen?.width || Infinity);
+      setMobileZoom(Math.min(1, w / 480));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', fit);
+    return () => {
+      window.removeEventListener('resize', fit);
+      window.removeEventListener('orientationchange', fit);
+    };
+  }, [isMobileMode]);
+
   // Top menu can be collapsed; remembered between visits where storage is available
   const [menuOpen, setMenuOpen] = useState(() => {
     try { return localStorage.getItem('caravan.menuOpen') !== '0'; } catch { return true; }
@@ -447,7 +465,7 @@ function GameContent() {
     !game.gameOver && (game.turn === 'player' || (!game.aiEnabled && game.turn === 'ai'));
 
   return (
-    <div className={`app ${isMobileMode ? 'mobile' : ''}`}>
+    <div className={`app ${isMobileMode ? 'mobile' : ''}`} style={mobileZoom < 1 ? { zoom: mobileZoom } : undefined}>
       <CardDefs />
       {menuOpen && (
       <header className="topbar">
