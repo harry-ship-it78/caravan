@@ -439,6 +439,11 @@ function GameContent() {
   const [dragPayload, setDragPayload] = useState(null);
   const onDragStartCard = useCallback((p) => setDragPayload(p), []);
   const onDragEndCard = useCallback(() => setDragPayload(null), []);
+  // Tap-to-play: tapping a hand card selects it (tap again to deselect)
+  const onSelectCard = useCallback(
+    (p) => setDragPayload((cur) => (cur && cur.cardId === p.cardId ? null : p)),
+    []
+  );
   useEffect(() => { setDragPayload(null); }, [game.moveCount, game.turn]);
 
   const [panel, setPanel] = useState(null); // 'rules' | 'debug' | null
@@ -490,6 +495,8 @@ function GameContent() {
                   disabled={game.turn !== 'ai' || game.gameOver}
                   onDragStartCard={onDragStartCard}
                   onDragEndCard={onDragEndCard}
+                  selectedId={dragPayload?.owner === 'ai' ? dragPayload.cardId : null}
+                  onSelectCard={onSelectCard}
                 />
               )}
               <div className="piles">{renderPiles('ai', aiPerPileViews)}</div>
@@ -508,6 +515,8 @@ function GameContent() {
                 disabled={game.turn !== 'player' || game.gameOver}
                 onDragStartCard={onDragStartCard}
                 onDragEndCard={onDragEndCard}
+                selectedId={dragPayload?.owner === 'player' ? dragPayload.cardId : null}
+                onSelectCard={onSelectCard}
               />
             </section>
           </div>
@@ -548,7 +557,7 @@ function GameContent() {
               </div>
             </div>
             <div className={`crt-row crt-msg ${game.message ? 'has-msg' : ''}`} key={game.moveCount + (game.message || '')}>
-              {game.message || 'Drag a card from your hand onto the table.'}
+              {game.message || (dragPayload ? 'Tap a lit-up spot to play it.' : 'Drag or tap a card in your hand.')}
             </div>
           </div>
 

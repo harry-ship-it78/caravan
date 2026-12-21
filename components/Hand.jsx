@@ -13,7 +13,7 @@ function describe(card) {
   return `${card.rank}${glyph} — ${what}`;
 }
 
-export default function Hand({ owner, cards, disabled, label = 'Hand', onDragStartCard, onDragEndCard }) {
+export default function Hand({ owner, cards, disabled, label = 'Hand', onDragStartCard, onDragEndCard, selectedId, onSelectCard }) {
   const onDragStart = (e, card) => {
     if (disabled) {
       e.preventDefault();
@@ -42,8 +42,18 @@ export default function Hand({ owner, cards, disabled, label = 'Hand', onDragSta
             <div className="hand-slot" key={card.id} style={style}>
               <Card
                 card={card}
-                className="hand-card draggable deal-in"
+                className={`hand-card draggable deal-in ${selectedId === card.id ? 'selected' : ''}`}
                 draggable={!disabled}
+                role="button"
+                tabIndex={disabled ? -1 : 0}
+                aria-pressed={selectedId === card.id}
+                onClick={() => !disabled && onSelectCard?.({ source: 'hand', owner, cardId: card.id })}
+                onKeyDown={(e) => {
+                  if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault();
+                    onSelectCard?.({ source: 'hand', owner, cardId: card.id });
+                  }
+                }}
                 onDragStart={(e) => onDragStart(e, card)}
                 onDragEnd={() => onDragEndCard?.()}
                 title={describe(card)}

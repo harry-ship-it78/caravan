@@ -169,6 +169,10 @@ export default function Pile({
       className={`pile pile-${owner} status-${status.key} ${containerHint ? 'drop-ok' : ''}`}
       onDragOver={handleContainerDragOver}
       onDrop={handleContainerDrop}
+      onClick={() => {
+        // tap-to-play: a selected number/Ace goes onto this caravan
+        if (containerHint && dragPayload) onDropContainer(JSON.stringify(dragPayload));
+      }}
       aria-label={`${owner === 'player' ? 'Your' : 'Opponent'} caravan ${NUMERALS[pileIndex]}, value ${total}`}
     >
       <div className="tally">
@@ -217,6 +221,13 @@ export default function Pile({
               onDragOver={(e) => handleCardDragOver(e, idx)}
               onDragLeave={handleCardDragLeave}
               onDrop={(e) => handleCardDrop(e, idx)}
+              onClick={(e) => {
+                // tap-to-play: a selected picture card goes onto this card
+                if (cardHints?.[idx] && dragPayload) {
+                  e.stopPropagation();
+                  onDropCard(idx, JSON.stringify(dragPayload));
+                }
+              }}
             />
           );
         })}
