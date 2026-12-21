@@ -1,29 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { getCardValue, getCurrentDirectionState, isNumericOrAce } from '../game/rules.js';
-import { Card } from './CardArt.jsx';
-
-const NUMERALS = ['I', 'II', 'III'];
-
-// Layout is proportional: vertical values are fractions of the card height
-// (--pile-h), horizontal values fractions of the card width (--pile-w), so the
-// FO:NV-style stack holds its shape at every card size set in CSS.
-const M = { CARD_W: 1, CARD_H: 1, SPINE_STEP: 0.245, FACE_X: 0.33, FACE_Y: 0.08, FACE_DX: 0.2, FACE_DY: 0.062 };
-const vy = (f) => `calc(var(--pile-h) * ${f.toFixed(4)})`;
-const vx = (f) => `calc(var(--pile-w) * ${f.toFixed(4)})`;
-
-function statusFor(total, count) {
-  if (count === 0) return { key: 'empty', label: 'Empty' };
-  if (total > 26) return { key: 'over', label: 'Overweight' };
-  if (total >= 21) return { key: 'sold', label: 'Sold' };
-  return { key: 'building', label: `${21 - total} to go` };
-}
+import { formatSuitGlyph, getCardValue, isFaceCard, isNumericOrAce } from '../game/rules.js';
+import { CardFaceSVG } from './CardArt.jsx';
 
 export default function Pile({
   owner,
   pileIndex,
   pile,
   pileView,
-  dragPayload = null,
   // container drop (numeric only)
   onDropContainer,
   isDropAllowedContainer,
@@ -35,8 +18,24 @@ export default function Pile({
 }) {
   const { reversed, visibleOrder, total } = pileView;
 
+  // Separate hover vs drag states (hover shows viewed group; drag shows outline only)
   const [hoverIdx, setHoverIdx] = useState(null);
   const [dragTargetIdx, setDragTargetIdx] = useState(null);
+
+  // Visual constants (keep in sync with CSS)
+  const CARD_H = 133; // .card.small height
+
+  // Corner box in CSS: .card.small .corner { height: 29px; }
+  // Make the vertical step a bit larger than the corner so the suit glyph is fully visible.
+  const CORNER_H = 29;
+  const GAP_BUFFER = 7;           // tweak this if you want slightly more/less
+  const SPINE_STEP = CORNER_H + GAP_BUFFER; // 36px
+
+  // Picture cards: down-right offsets from their base layer
+  const FACE_ANCHOR_X = 40;
+  const FACE_ANCHOR_Y = 12;
+  const FACE_STEP_DX  = 22;
+  const FACE_STEP_DY  = 8;
 
   // Group the pile into layers: one numeric/ace base followed by its picture cards
   const layers = useMemo(() => {
@@ -49,7 +48,7 @@ export default function Pile({
         L.push(current);
       } else {
         if (!current) {
-          current = { baseIndex: null, faces: [] };
+          current = { baseIndex: null, faces: [] }; // face before any number
           L.push(current);
         }
         current.faces.push(i);
@@ -58,52 +57,58 @@ export default function Pile({
     return L;
   }, [visibleOrder]);
 
+  // Which indices belong to the same visual "group" when hovered
   const viewedGroup = useMemo(() => {
-    const idx = hoverIdx;
+    const idx = hoverIdx; // hover-only
     if (idx == null || idx < 0 || idx >= visibleOrder.length) return new Set();
-    const layer = layers.find((l) => l.baseIndex === idx || l.faces.includes(idx));
-    if (!layer) return new Set([idx]);
+
+    // Find the layer containing idx
+    let layerFound = null;
+    for (const layer of layers) {
+      if (layer.baseIndex === idx || layer.faces.includes(idx)) {
+        layerFound = layer;
+        break;
+      }
+    }
+    if (!layerFound) return new Set([idx]);
+
     const group = new Set();
-    if (layer.baseIndex != null) group.add(layer.baseIndex);
-    layer.faces.forEach((i) => group.add(i));
+    if (layerFound.baseIndex != null) group.add(layerFound.baseIndex);
+    layerFound.faces.forEach(i => group.add(i));
     return group;
   }, [hoverIdx, layers, visibleOrder.length]);
 
+  // Compute absolute positions (FO:NV-style tight stack):
+  // - Numbers/Aces: left-aligned spine, stepping down by SPINE_STEP (heavy overlap).
+  // - Faces: attach down-right to that layer and step further for multiple faces.
   const positions = useMemo(() => {
     const pos = visibleOrder.map(() => ({ top: 0, left: 0 }));
     let maxBottom = 0;
-    let maxRight = M.CARD_W;
+
     layers.forEach((layer, li) => {
-      const baseY = li * M.SPINE_STEP;
+      const baseY = li * SPINE_STEP;
+
       if (layer.baseIndex != null) {
         pos[layer.baseIndex] = { top: baseY, left: 0 };
-        maxBottom = Math.max(maxBottom, baseY + M.CARD_H);
+        maxBottom = Math.max(maxBottom, baseY + CARD_H);
       }
+
       layer.faces.forEach((cardIdx, k) => {
-        const left = M.FACE_X + k * M.FACE_DX;
-        const top = baseY + M.FACE_Y + k * M.FACE_DY;
+        const left = FACE_ANCHOR_X + k * FACE_STEP_DX;
+        const top  = baseY + FACE_ANCHOR_Y + k * FACE_STEP_DY;
         pos[cardIdx] = { top, left };
-        maxBottom = Math.max(maxBottom, top + M.CARD_H);
-        maxRight = Math.max(maxRight, left + M.CARD_W);
+        maxBottom = Math.max(maxBottom, top + CARD_H);
       });
+
+      if (layer.baseIndex == null && layer.faces.length > 0) {
+        const top = baseY + FACE_ANCHOR_Y;
+        maxBottom = Math.max(maxBottom, top + CARD_H);
+      }
     });
-    return { pos, height: Math.max(maxBottom, M.CARD_H), width: maxRight };
-  }, [visibleOrder, layers]);
 
-  const direction = useMemo(() => getCurrentDirectionState(pile.cards), [pile.cards]);
-  const status = statusFor(total, visibleOrder.length);
-
-  // Live drop hints while a card is being dragged
-  const containerHint = useMemo(() => {
-    if (!dragPayload) return null;
-    if (!isDropAllowedContainer) return null;
-    return onCanDropContainer?.(dragPayload) ? 'ok' : null;
-  }, [dragPayload, isDropAllowedContainer, onCanDropContainer]);
-
-  const cardHints = useMemo(() => {
-    if (!dragPayload || !isDropAllowedCard) return null;
-    return visibleOrder.map((_, idx) => !!onCanDropCard?.(idx, dragPayload));
-  }, [dragPayload, isDropAllowedCard, onCanDropCard, visibleOrder]);
+    const height = Math.max(maxBottom, CARD_H);
+    return { pos, height };
+  }, [visibleOrder, layers, SPINE_STEP]);
 
   // Container drag-n-drop
   const handleContainerDragOver = useCallback(
@@ -130,23 +135,25 @@ export default function Pile({
     [isDropAllowedContainer, onDropContainer, onCanDropContainer]
   );
 
+  // Card-target drag handlers (faces only)
   const handleCardDragOver = useCallback(
     (e, idx) => {
       if (!isDropAllowedCard) return;
       e.preventDefault();
       e.dataTransfer.dropEffect = 'move';
-      setDragTargetIdx(idx);
+      setDragTargetIdx(idx); // outline only
     },
     [isDropAllowedCard]
   );
 
-  const handleCardDragLeave = useCallback(() => setDragTargetIdx(null), []);
+  const handleCardDragLeave = useCallback(() => {
+    setDragTargetIdx(null);
+  }, []);
 
   const handleCardDrop = useCallback(
     (e, idx) => {
       if (!isDropAllowedCard) return;
       e.preventDefault();
-      setDragTargetIdx(null);
       const raw = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
       if (!raw) return;
       try {
@@ -154,81 +161,63 @@ export default function Pile({
         if (onCanDropCard && !onCanDropCard(idx, payload)) return;
       } catch { /* ignore */ }
       onDropCard(idx, raw);
+      setDragTargetIdx(null);
     },
     [isDropAllowedCard, onDropCard, onCanDropCard]
   );
 
-  const dirLabel =
-    direction.direction === 'up' ? 'Ascending'
-    : direction.direction === 'down' ? 'Descending'
-    : direction.last != null ? 'Any direction'
-    : '';
+  const clearHover = () => setHoverIdx(null);
 
   return (
     <div
-      className={`pile pile-${owner} status-${status.key} ${containerHint ? 'drop-ok' : ''}`}
+      className="pile"
       onDragOver={handleContainerDragOver}
       onDrop={handleContainerDrop}
-      onClick={() => {
-        // tap-to-play: a selected number/Ace goes onto this caravan
-        if (containerHint && dragPayload) onDropContainer(JSON.stringify(dragPayload));
-      }}
-      aria-label={`${owner === 'player' ? 'Your' : 'Opponent'} caravan ${NUMERALS[pileIndex]}, value ${total}`}
     >
-      <div className="tally">
-        <span className="tally-num">{NUMERALS[pileIndex]}</span>
-        <span className="tally-score">{total}</span>
-        <span className="tally-note">
-          <span className="tally-status">{status.label}</span>
-          {dirLabel && (
-            <span className="tally-dir" title={`${dirLabel}${direction.last != null ? `, last value ${direction.last}` : ''}${reversed ? ', reversed by a Queen' : ''}`}>
-              {direction.direction === 'up' ? '▲' : direction.direction === 'down' ? '▼' : '–'} {direction.last ?? ''}
-            </span>
-          )}
-        </span>
+      <div className="pile-header">
+        <div className="pile-title">{owner === 'player' ? 'Your' : 'Opponent'} Pile {pileIndex + 1}</div>
+        <div className="pile-score">Score: {total}</div>
+        {reversed && <div className="pile-reversed" title="Reversed by Queen">↕</div>}
       </div>
 
       <div
-        className="pile-cards"
-        style={{ height: vy(positions.height), width: vx(positions.width) }}
-        onPointerLeave={() => setHoverIdx(null)}
+        className="pile-cards stacked"
+        style={{ height: positions.height }}
+        onPointerLeave={clearHover}
       >
-        {visibleOrder.length === 0 && (
-          <div className="pile-empty" />
-        )}
+        {visibleOrder.length === 0 && <div className="empty">Drop here (numbers)</div>}
 
         {visibleOrder.map((card, idx) => {
-          const classes = ['pile-card', 'deal-in'];
-          if (!isNumericOrAce(card)) classes.push('face');
-          if (dragTargetIdx === idx) classes.push(cardHints?.[idx] ? 'target-hover' : 'target-bad');
-          if (cardHints?.[idx]) classes.push('target-ok');
+          const glyph = formatSuitGlyph(card.suit);
+          const value = getCardValue(card);
+          const isFace = isFaceCard(card);
+
+          const classes = ['card', 'small', card.color];
+          if (isFace) classes.push('face');
+          if (dragTargetIdx === idx) classes.push('highlight-target');
           if (viewedGroup.has(idx)) classes.push('viewed');
           if (card.removed) classes.push('removed');
 
+          const style = {
+            top: positions.pos[idx].top,
+            left: positions.pos[idx].left,
+            zIndex: (idx + 1) + (viewedGroup.has(idx) ? 200 : 0)
+          };
+
           return (
-            <Card
-              key={card.id}
-              card={card}
+            <div
+              key={`${card.id}-${idx}`}
               className={classes.join(' ')}
-              style={{
-                top: vy(positions.pos[idx].top),
-                left: vx(positions.pos[idx].left),
-                zIndex: idx + 1 + (viewedGroup.has(idx) ? 200 : 0),
-              }}
-              title={titleFor(card)}
+              style={style}
+              title={titleFor(card, value)}
               onPointerEnter={() => setHoverIdx(idx)}
               onPointerLeave={() => setHoverIdx(null)}
               onDragOver={(e) => handleCardDragOver(e, idx)}
               onDragLeave={handleCardDragLeave}
               onDrop={(e) => handleCardDrop(e, idx)}
-              onClick={(e) => {
-                // tap-to-play: a selected picture card goes onto this card
-                if (cardHints?.[idx] && dragPayload) {
-                  e.stopPropagation();
-                  onDropCard(idx, JSON.stringify(dragPayload));
-                }
-              }}
-            />
+            >
+              <CardFaceSVG card={card} />
+            </div>
           );
         })}
       </div>
@@ -236,11 +225,10 @@ export default function Pile({
   );
 }
 
-function titleFor(card) {
-  if (card.removed) return `${card.rank} — removed by a Jack, scores nothing`;
-  if (card.rank === 'A') return 'Ace — worth 1';
-  if (card.rank === 'J') return 'Jack — removed the card beneath it';
-  if (card.rank === 'Q') return 'Queen — reversed the direction';
-  if (card.rank === 'K') return 'King — doubles the card beneath it';
-  return `${card.rank} — worth ${getCardValue(card)}`;
+function titleFor(card, value) {
+  if (card.rank === 'A') return 'Ace = 1';
+  if (card.rank === 'J') return 'Jack: removes targeted card (kept visible, no score)';
+  if (card.rank === 'Q') return 'Queen: reverses direction (visual order unchanged)';
+  if (card.rank === 'K') return 'King: doubles the number directly beneath';
+  return `Value ${value}`;
 }

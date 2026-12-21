@@ -8,14 +8,13 @@ import {
   isFaceCard,
   isNumericOrAce,
 } from './game/rules.js';
-import Hand, { OpponentHand } from './components/Hand.jsx';
-import { Card, CardDefs } from './components/CardArt.jsx';
+import Hand from './components/Hand.jsx';
 import Pile from './components/Pile.jsx';
+import Scoreboard from './components/Scoreboard.jsx';
 import Rules from './components/Rules.jsx';
 import DebugPanel from './components/DebugPanel.jsx';
+import { CardDefs } from './components/CardArt.jsx';
 import { MobileProvider, useMobile } from './contexts/MobileContext.jsx';
-
-const RANK_NAMES = { A: 'Ace', J: 'Jack', Q: 'Queen', K: 'King' };
 
 const initialGame = () => {
   const deck = createShuffledDeck();
@@ -425,196 +424,143 @@ function GameContent() {
 
   const winnerBanner = useMemo(() => {
     if (!game.gameOver) return null;
-    return game.winner === 'player'
-      ? { title: 'You win', line: 'All three of your caravans sold first.' }
-      : game.winner === 'ai'
-      ? { title: 'Opponent wins', line: 'Their three caravans sold first.' }
-      : { title: 'Dead even', line: 'Both sides sold on the same turn with equal totals.' };
+    const winner = game.winner;
+    return winner === 'player'
+      ? 'You win (all three piles are 21–26)!'
+      : winner === 'ai'
+      ? 'Opponent wins (all three piles are 21–26)!'
+      : 'It’s a tie!';
   }, [game.gameOver, game.winner]);
 
   const pilesDroppable =
     !game.gameOver && (game.turn === 'player' || (!game.aiEnabled && game.turn === 'ai'));
 
-  // Live drag state, used only to light up legal targets
-  const [dragPayload, setDragPayload] = useState(null);
-  const onDragStartCard = useCallback((p) => setDragPayload(p), []);
-  const onDragEndCard = useCallback(() => setDragPayload(null), []);
-  // Tap-to-play: tapping a hand card selects it (tap again to deselect)
-  const onSelectCard = useCallback(
-    (p) => setDragPayload((cur) => (cur && cur.cardId === p.cardId ? null : p)),
-    []
-  );
-  useEffect(() => { setDragPayload(null); }, [game.moveCount, game.turn]);
-
-  const [panel, setPanel] = useState(null); // 'rules' | 'debug' | null
-
-  const turnText = game.gameOver
-    ? 'Game over'
-    : game.turn === 'player'
-    ? 'Your move'
-    : game.aiEnabled
-    ? 'Opponent is thinking…'
-    : 'Opponent to move (hot seat)';
-
-  const deckLayers = Math.min(8, Math.ceil(game.deck.length / 6));
-
-  const renderPiles = (side, views) =>
-    game.players[side].piles.map((pile, idx) => (
-      <Pile
-        key={`${side}-pile-${idx}`}
-        owner={side}
-        pileIndex={idx}
-        pile={pile}
-        pileView={views[idx]}
-        dragPayload={dragPayload}
-        onDropContainer={(data) => (side === 'ai' ? onDropToAiPileContainer : onDropToPlayerPileContainer)(idx, data)}
-        isDropAllowedContainer={pilesDroppable}
-        onCanDropContainer={(payload) => canDropOnTargetPileContainer(side, idx, payload)}
-        onDropCard={(tvi, data) => (side === 'ai' ? onDropToAiPileCard : onDropToPlayerPileCard)(idx, tvi, data)}
-        isDropAllowedCard={pilesDroppable}
-        onCanDropCard={(tvi, payload) => canDropOnTargetPileCard(side, idx, tvi, payload)}
-      />
-    ));
-
   return (
-    <div className={`app ${isMobileMode ? 'mobile' : ''} turn-${game.turn} ${dragPayload ? 'is-dragging' : ''}`}>
+    <div className={`app ${isMobileMode ? 'mobile' : ''}`}>
       <CardDefs />
-      <div className="room" aria-hidden="true" />
-
-      <div className="layout">
-        <main className="table">
-          <div className="felt">
-            <section className="side ai-side" aria-label="Opponent">
-              {game.aiEnabled ? (
-                <OpponentHand count={game.players.ai.hand.length} />
-              ) : (
-                <Hand
-                  owner="ai"
-                  label="Opponent hand"
-                  cards={game.players.ai.hand}
-                  disabled={game.turn !== 'ai' || game.gameOver}
-                  onDragStartCard={onDragStartCard}
-                  onDragEndCard={onDragEndCard}
-                  selectedId={dragPayload?.owner === 'ai' ? dragPayload.cardId : null}
-                  onSelectCard={onSelectCard}
-                />
-              )}
-              <div className="piles">{renderPiles('ai', aiPerPileViews)}</div>
-            </section>
-
-            <div className="rail" role="status" aria-live="polite">
-              <span className={`rail-turn ${game.turn === 'player' ? 'mine' : 'theirs'}`}>{turnText}</span>
-            </div>
-
-            <section className="side player-side" aria-label="Your side">
-              <div className="piles">{renderPiles('player', playerPerPileViews)}</div>
-              <Hand
-                owner="player"
-                label="Your hand"
-                cards={game.players.player.hand}
-                disabled={game.turn !== 'player' || game.gameOver}
-                onDragStartCard={onDragStartCard}
-                onDragEndCard={onDragEndCard}
-                selectedId={dragPayload?.owner === 'player' ? dragPayload.cardId : null}
-                onSelectCard={onSelectCard}
-              />
-            </section>
-          </div>
-        </main>
-
-        <aside className="console">
-          <h1 className="title">Caravan</h1>
-
-          <div className="deck" title={`${game.deck.length} cards left in the deck`}>
-            <div className="deck-stack" style={{ '--layers': deckLayers }}>
-              {game.deck.length > 0 ? (
-                Array.from({ length: deckLayers }).map((_, i) => (
-                  <Card key={i} faceDown className="deck-card" style={{ '--i': i }} />
-                ))
-              ) : (
-                <div className="deck-empty">Deck empty</div>
-              )}
-            </div>
-            <div className="deck-count"><b>{game.deck.length}</b> in deck</div>
-          </div>
-
-          <div className="crt">
-            <div className="crt-row crt-turn">&gt; {turnText}</div>
-            <div className="crt-scores">
-              <div className="crt-side">
-                <span className="crt-label">You</span>
-                <span className="crt-big">{playerTotals.total}</span>
-                <span className="crt-piles">{playerTotals.perPile.map((t, i) => (
-                  <span key={i} className={t >= 21 && t <= 26 ? 'ok' : t > 26 ? 'over' : ''}>{t}</span>
-                ))}</span>
-              </div>
-              <div className="crt-side">
-                <span className="crt-label">Opponent</span>
-                <span className="crt-big">{aiTotals.total}</span>
-                <span className="crt-piles">{aiTotals.perPile.map((t, i) => (
-                  <span key={i} className={t >= 21 && t <= 26 ? 'ok' : t > 26 ? 'over' : ''}>{t}</span>
-                ))}</span>
-              </div>
-            </div>
-            <div className={`crt-row crt-msg ${game.message ? 'has-msg' : ''}`} key={game.moveCount + (game.message || '')}>
-              {game.message || (dragPayload ? 'Tap a lit-up spot to play it.' : 'Drag or tap a card in your hand.')}
-            </div>
-          </div>
-
-          <div className="crt log-panel">
-            <h2>Recent plays</h2>
-            <ol className="crt-log">
-              {game.moveLog.length === 0 && <li>No cards played yet.</li>}
-              {game.moveLog.slice(-8).reverse().map((m, i) => (
-                <li key={game.moveLog.length - i}>
-                  <span className={m.actor === 'ai' ? 'who-ai' : 'who-you'}>{m.actor === 'player' ? 'You' : 'Opp'}</span>
-                  {' '}{RANK_NAMES[m.cardRank] || m.cardRank} → {m.target === 'player' ? 'your' : 'their'} {['I', 'II', 'III'][m.pileIndex]}
-                </li>
-              ))}
-            </ol>
-          </div>
-
-          <div className="console-buttons">
-            <button className="btn primary" onClick={resetGame}>New game</button>
-            <label className="toggle">
-              <input type="checkbox" checked={game.aiEnabled}
-                onChange={(e) => setGame((g) => ({ ...g, aiEnabled: e.target.checked }))} />
-              <span>Computer opponent</span>
-            </label>
-            <label className="toggle">
-              <input type="checkbox" checked={isMobileMode} onChange={toggleMobileMode} />
-              <span>Compact table</span>
-            </label>
-            <div className="btn-row">
-              <button className="btn" onClick={() => setPanel('rules')}>Rules</button>
-              <button className="btn" onClick={() => setPanel('debug')}>Debug</button>
-            </div>
-          </div>
-        </aside>
-      </div>
-
-      {panel && (
-        <div className="overlay" onClick={() => setPanel(null)}>
-          <div className="sheet" role="dialog" aria-label={panel === 'rules' ? 'Rules' : 'Debug'} onClick={(e) => e.stopPropagation()}>
-            <div className="sheet-head">
-              <h2>{panel === 'rules' ? 'How to play' : 'Self-check'}</h2>
-              <button className="btn" onClick={() => setPanel(null)} autoFocus>Close</button>
-            </div>
-            {panel === 'rules' ? <Rules /> : <DebugPanel game={game} />}
-          </div>
+      <header className="topbar">
+        <h1>Caravan Card Game</h1>
+        <div className="controls">
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={isMobileMode}
+              onChange={toggleMobileMode}
+            />
+            Mobile Layout
+          </label>
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={game.aiEnabled}
+              onChange={(e) => setGame((g) => ({ ...g, aiEnabled: e.target.checked }))}
+            />
+            Enable AI
+          </label>
+          <button className="btn" onClick={resetGame}>Restart</button>
+          <details className="rules-details">
+            <summary>Rules</summary>
+            <Rules />
+          </details>
+          <details className="rules-details">
+            <summary>Debug</summary>
+            <DebugPanel game={game} />
+          </details>
         </div>
-      )}
+      </header>
 
-      {game.gameOver && winnerBanner && (
-        <div className="overlay">
-          <div className={`sheet result result-${game.winner}`} role="dialog" aria-label="Game over">
-            <h2 className="result-title">{winnerBanner.title}</h2>
-            <p>{winnerBanner.line}</p>
-            <div className="result-table">
-              <div><span>You</span><b>{playerTotals.total}</b><em>{playerTotals.perPile.join(' · ')}</em></div>
-              <div><span>Opponent</span><b>{aiTotals.total}</b><em>{aiTotals.perPile.join(' · ')}</em></div>
+      <main className="board">
+        <section className="side ai-side">
+          <h2>
+            Opponent Side{' '}
+            {game.turn === 'ai' && (game.aiEnabled ? '• Thinking…' : '• Your move')}
+          </h2>
+          <Scoreboard title="Opponent Totals" perPile={aiTotals.perPile} total={aiTotals.total} />
+          <div className="piles">
+            {game.players.ai.piles.map((pile, idx) => (
+              <Pile
+                key={`ai-pile-${idx}`}
+                owner="ai"
+                pileIndex={idx}
+                pile={pile}
+                pileView={aiPerPileViews[idx]}
+                // Container (numeric only)
+                onDropContainer={(data) => onDropToAiPileContainer(idx, data)}
+                isDropAllowedContainer={pilesDroppable}
+                onCanDropContainer={(payload) => canDropOnTargetPileContainer('ai', idx, payload)}
+                // Targeted card (face only)
+                onDropCard={(targetVisibleIndex, data) => onDropToAiPileCard(idx, targetVisibleIndex, data)}
+                isDropAllowedCard={pilesDroppable}
+                onCanDropCard={(targetVisibleIndex, payload) => canDropOnTargetPileCard('ai', idx, targetVisibleIndex, payload)}
+              />
+            ))}
+          </div>
+          {game.aiEnabled ? (
+            <div className="ai-hand-info">
+              Opponent Hand: {game.players.ai.hand.length} cards
             </div>
-            <button className="btn primary" onClick={resetGame} autoFocus>Deal again</button>
+          ) : (
+            <Hand
+              owner="ai"
+              label="Opponent Hand"
+              cards={game.players.ai.hand}
+              disabled={game.turn !== 'ai' || game.gameOver}
+            />
+          )}
+        </section>
+
+        <hr className="divider" />
+
+        <section className="side player-side">
+          <h2>Your Side {game.turn === 'player' ? '• Your move' : ''}</h2>
+          <Scoreboard title="Your Totals" perPile={playerTotals.perPile} total={playerTotals.total} />
+          <div className="piles">
+            {game.players.player.piles.map((pile, idx) => (
+              <Pile
+                key={`player-pile-${idx}`}
+                owner="player"
+                pileIndex={idx}
+                pile={pile}
+                pileView={playerPerPileViews[idx]}
+                // Container (numeric only)
+                onDropContainer={(data) => onDropToPlayerPileContainer(idx, data)}
+                isDropAllowedContainer={pilesDroppable}
+                onCanDropContainer={(payload) => canDropOnTargetPileContainer('player', idx, payload)}
+                // Targeted card (face only)
+                onDropCard={(targetVisibleIndex, data) => onDropToPlayerPileCard(idx, targetVisibleIndex, data)}
+                isDropAllowedCard={pilesDroppable}
+                onCanDropCard={(targetVisibleIndex, payload) => canDropOnTargetPileCard('player', idx, targetVisibleIndex, payload)}
+              />
+            ))}
+          </div>
+          <Hand
+            owner="player"
+            label="Your Hand"
+            cards={game.players.player.hand}
+            disabled={game.turn !== 'player' || game.gameOver}
+          />
+        </section>
+      </main>
+
+      <footer className="bottombar">
+        <div>Deck: {game.deck.length} cards remaining</div>
+        {game.message && <div className="message">{game.message}</div>}
+      </footer>
+
+      {game.gameOver && (
+        <div className="overlay">
+          <div className="modal">
+            <h2>Game Over</h2>
+            <p>{winnerBanner}</p>
+            <div className="final-totals">
+              <div>
+                Your total: {playerTotals.total} • Piles: {playerTotals.perPile.join(', ')}
+              </div>
+              <div>
+                Opponent total: {aiTotals.total} • Piles: {aiTotals.perPile.join(', ')}
+              </div>
+            </div>
+            <button className="btn primary" onClick={resetGame}>Play Again</button>
           </div>
         </div>
       )}
